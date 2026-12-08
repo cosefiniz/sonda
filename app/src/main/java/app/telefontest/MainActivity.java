@@ -1,0 +1,657 @@
+package app.telefontest;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.*;
+
+import io.github.muntashirakon.adb.AdbStream;
+import io.github.muntashirakon.adb.android.AdbMdns;
+
+public class MainActivity extends Activity {
+    // palette
+    static final int BG = 0xFF0F1115, SURF = 0xFF1A1D23, SURF2 = 0xFF262A33, TXT = 0xFFECEFF4, MUTED = 0xFF9AA3B2,
+            ACCENT = 0xFF4F8CFF, GREEN = 0xFF2FBF71, YELLOW = 0xFFF0A93B, RED = 0xFFEF5350, BLUE = 0xFF5C9DFF, GREY = 0xFF6B7280;
+
+    private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    private final ExecutorService readers = Executors.newCachedThreadPool();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private EditText ip, pairPort, code, connPort;
+    private TextView status, pill, connectedLine;
+    private LinearLayout list, connectBody, connectedRow, summary, reportRow;
+    private ProgressBar progress;
+    private Button runBtn;
+    private final List<Checks.Result> results = new ArrayList<>();
+    private SharedPreferences prefs;
+    private volatile boolean connected, busy;
+    private String deviceName = "";
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        prefs = getSharedPreferences("p", MODE_PRIVATE);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(BG);
+        sv.setFillViewport(true);
+        LinearLayout root = vbox();
+        root.setPadding(dp(16), dp(20), dp(16), dp(48));
+        sv.addView(root);
+        setContentView(sv);
+
+        // ---- header
+        LinearLayout head = hbox();
+        LinearLayout titles = vbox();
+        titles.addView(text("2. El Test", 26, TXT, true));
+        titles.addView(text("Kablosuz ADB ile otomatik telefon kontrolü", 13, MUTED, false));
+        head.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        pill = text("Bağlı değil", 12, TXT, true);
+        pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        pill.setBackground(round(GREY, 99));
+        head.addView(pill);
+        root.addView(head);
+        space(root, 16);
+
+        // ---- step 1: connect
+        LinearLayout c1 = card(root);
+        c1.addView(stepTitle("1", "Bağlan"));
+        connectBody = vbox();
+        c1.addView(connectBody);
+        TextView steps = text("• Test edilecek telefonu senin hotspot'una ya da aynı Wi-Fi'a bağla.\n"
+                + "• Orada: Geliştirici seçenekleri → Kablosuz hata ayıklama → AÇ → \"Eşleme kodu ile cihaz eşle\".\n"
+                + "• Buraya kodu yaz, \"Eşleştir ve bağlan\"a bas. Gerisi otomatik.", 13, MUTED, false);
+        steps.setLineSpacing(dp(3), 1f);
+        connectBody.addView(steps);
+        space(connectBody, 12);
+        ip = field(connectBody, "IP adresi", "192.168.x.x", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, prefs.getString("ip", ""), null);
+        LinearLayout r = hbox();
+        connectBody.addView(r);
+        pairPort = field(r, "Eşleştirme portu", "ör. 37115", InputType.TYPE_CLASS_NUMBER, "", new LinearLayout.LayoutParams(0, -2, 1));
+        space(r, 10);
+        code = field(r, "6 haneli kod", "••••••", InputType.TYPE_CLASS_NUMBER, "", new LinearLayout.LayoutParams(0, -2, 1));
+        connPort = field(connectBody, "Bağlantı portu (boş bırak, otomatik bulunur)", "ör. 41233", InputType.TYPE_CLASS_NUMBER, "", null);
+        space(connectBody, 6);
+        LinearLayout br = hbox();
+        connectBody.addView(br);
+        Button find = button("Otomatik bul", SURF2, TXT);
+        find.setOnClickListener(v -> discover());
+        br.addView(find, new LinearLayout.LayoutParams(0, dp(52), 1));
+        space(br, 10);
+        Button go = button("Eşleştir ve bağlan", ACCENT, Color.WHITE);
+        go.setOnClickListener(v -> pairAndConnect());
+        br.addView(go, new LinearLayout.LayoutParams(0, dp(52), 1.4f));
+        TextView onlyConnect = text("Daha önce eşleştirildi mi? Sadece bağlan →", 13, BLUE, false);
+        onlyConnect.setPadding(0, dp(12), 0, dp(2));
+        onlyConnect.setOnClickListener(v -> { code.setText(""); pairAndConnect(); });
+        connectBody.addView(onlyConnect);
+
+        connectedRow = hbox();
+        connectedRow.setVisibility(View.GONE);
+        connectedLine = text("", 14, TXT, false);
+        connectedRow.addView(connectedLine, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView change = text("Değiştir", 13, BLUE, true);
+        change.setPadding(dp(8), dp(6), 0, dp(6));
+        change.setOnClickListener(v -> showConnectForm(true));
+        connectedRow.addView(change);
+        c1.addView(connectedRow);
+
+        // ---- step 2: test
+        space(root, 12);
+        LinearLayout c2 = card(root);
+        c2.addView(stepTitle("2", "Test et"));
+        runBtn = button("▶  Testleri başlat", GREEN, Color.WHITE);
+        runBtn.setTextSize(17);
+        runBtn.setOnClickListener(v -> runAll());
+        c2.addView(runBtn, new LinearLayout.LayoutParams(-1, dp(56)));
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setProgressTintList(ColorStateList.valueOf(GREEN));
+        progress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(6));
+        plp.topMargin = dp(10);
+        c2.addView(progress, plp);
+        status = text("Önce 1. adımda bağlan.", 13, MUTED, false);
+        status.setTextIsSelectable(true);
+        status.setPadding(0, dp(10), 0, 0);
+        c2.addView(status);
+        space(c2, 10);
+        TextView extra = text("Hızlı araçlar (karşı telefonda açılır)", 12, MUTED, false);
+        c2.addView(extra);
+        space(c2, 6);
+        LinearLayout tools = hbox();
+        c2.addView(tools);
+        tool(tools, "Titreşim", "cmd vibrator_manager synced -f oneshot 1500");
+        space(tools, 8);
+        tool(tools, "Test menüsü", "T(){ o=$(am start \"$@\" 2>&1); case \"$o\" in *Error*|*xception*|*Denial*) return 1;; esac; return 0; }; "
+                + "if T -n com.sec.android.app.hwmoduletest/.HwModuleTest; then echo OK_MENU; "
+                + "elif T -n com.sec.android.app.hwmoduletest/.activity.HwModuleTest; then echo OK_MENU; "
+                + "else am start -a android.intent.action.DIAL -d 'tel:*%230%23' >/dev/null 2>&1; echo DIAL; fi");
+        space(tools, 8);
+        tool(tools, "Tanılama", "T(){ o=$(am start \"$@\" 2>&1); case \"$o\" in *Error*|*xception*|*Denial*) return 1;; esac; return 0; }; "
+                + "if T -n com.samsung.android.voc/.LauncherActivity; then echo MEMBERS; else echo NONE; fi");
+        space(c2, 8);
+        Button imeiBtn = button("IMEI al → e-Devlet'te sorgula", SURF2, TXT);
+        imeiBtn.setTextSize(13);
+        imeiBtn.setOnClickListener(v -> imeiCheck());
+        c2.addView(imeiBtn, new LinearLayout.LayoutParams(-1, dp(44)));
+        TextView hint = text("Test menüsü: Samsung'un *#0# donanım testi (ekran renkleri, dokunma, hoparlör, sensör). "
+                + "Tanılama: Samsung Members'ın otomatik telefon tanılaması (20+ donanım testini sırayla yaptırır). "
+                + "IMEI: karşı telefonun IMEI'sini okur, panoya kopyalar ve bu telefonda e-Devlet IMEI sorgulamayı açar.", 11, MUTED, false);
+        hint.setPadding(0, dp(6), 0, 0);
+        c2.addView(hint);
+
+        // ---- results
+        summary = hbox();
+        summary.setVisibility(View.GONE);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = dp(16);
+        root.addView(summary, slp);
+        list = vbox();
+        root.addView(list);
+        reportRow = hbox();
+        reportRow.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = dp(12);
+        root.addView(reportRow, rlp);
+        Button share = button("Raporu paylaş", SURF2, TXT);
+        share.setOnClickListener(v -> share());
+        reportRow.addView(share, new LinearLayout.LayoutParams(0, dp(48), 1));
+        space(reportRow, 10);
+        Button cp = button("Kopyala", SURF2, TXT);
+        cp.setOnClickListener(v -> copy());
+        reportRow.addView(cp, new LinearLayout.LayoutParams(0, dp(48), 1));
+
+        // ---- step 3: manual checklist
+        space(root, 16);
+        LinearLayout c3 = card(root);
+        c3.addView(stepTitle("3", "Elle kontrol"));
+        String[] manual = {
+                "*#06# IMEI = kutudaki = e-Devlet'te kayıtlı",
+                "Satıcı Samsung + Google hesabından çıktı, Telefonumu Bul kapalı",
+                "*#0#: Red/Green/Blue/Black/Gray ekran (ölü piksel, yanık, yeşil çizgi)",
+                "*#0#: Touch, Receiver, Speaker, Vibration, Sensor",
+                "Ön + arka kameralar, odaklama, flaş",
+                "Parmak izi ekle, 5 kez kilit aç (yavaşsa ekran değişmiş olabilir)",
+                "Kasa: arka cam/çerçeve boşluk, yapışkan, vida izi",
+                "SIM ile arama, 4G/5G, Wi-Fi, BT, NFC",
+                "Hızlı şarj ve kablosuz şarj",
+                "Bitince: karşı telefonda Kablosuz hata ayıklamayı KAPAT"};
+        for (String m : manual) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(m);
+            cb.setTextColor(TXT);
+            cb.setTextSize(14);
+            cb.setButtonTintList(ColorStateList.valueOf(GREEN));
+            cb.setPadding(dp(4), dp(6), 0, dp(6));
+            c3.addView(cb);
+        }
+
+        bg.submit(() -> { try { AdbManager.get(this); } catch (Throwable t) { setStatus("Anahtar hatası: " + t); } });
+    }
+
+    // ------------------------------------------------------------------ connection flow
+    private void discover() {
+        hideKeyboard();
+        setStatus("Kablosuz hata ayıklama aranıyor… (karşıda eşleme kodu penceresi açık olsun)");
+        readers.submit(() -> mdns(AdbMdns.SERVICE_TYPE_TLS_PAIRING, pairPort, "Eşleştirme", 15));
+        readers.submit(() -> mdns(AdbMdns.SERVICE_TYPE_TLS_CONNECT, connPort, "Bağlantı", 15));
+    }
+
+    /** Looks for the service on the network; fills ip + port fields. Returns the port or -1. */
+    private int mdns(String type, EditText portField, String label, int sec) {
+        CountDownLatch l = new CountDownLatch(1);
+        final int[] found = {-1};
+        AdbMdns m = null;
+        try {
+            m = new AdbMdns(this, type, (host, port) -> {
+                if (port <= 0 || found[0] > 0) return;
+                String hs = String.valueOf(host);
+                if (hs.contains("/")) hs = hs.substring(hs.lastIndexOf('/') + 1);
+                final String fh = hs;
+                found[0] = port;
+                ui.post(() -> {
+                    if (!fh.isEmpty() && !fh.equals("null")) ip.setText(fh);
+                    portField.setText(String.valueOf(port));
+                    status.setText(label + " bulundu: " + fh + ":" + port);
+                });
+                l.countDown();
+            });
+            m.start();
+            if (!l.await(sec, TimeUnit.SECONDS)) setStatus(label + " portu bulunamadı — karşı telefondaki ekrandan elle yaz.");
+        } catch (Throwable t) {
+            setStatus(label + " arama hatası: " + t.getMessage());
+        } finally { try { if (m != null) m.stop(); } catch (Throwable ignored) {} }
+        return found[0];
+    }
+
+    private void pairAndConnect() {
+        hideKeyboard();
+        String h = ip.getText().toString().trim(), c = code.getText().toString().trim();
+        int pp = num(pairPort), cp0 = num(connPort);
+        if (busy) return;
+        bg.submit(() -> {
+            busy = true;
+            try {
+                if (!c.isEmpty()) {
+                    if (h.isEmpty() || pp <= 0 || c.length() < 6) { setStatus("IP, eşleştirme portu ve 6 haneli kod gerekli. \"Otomatik bul\" deneyebilirsin."); return; }
+                    prefs.edit().putString("ip", h).apply();
+                    setStatus("Eşleştiriliyor " + h + ":" + pp + " …");
+                    boolean ok;
+                    try { ok = AdbManager.get(this).pair(h, pp, c); }
+                    catch (Throwable t) { setStatus("✖ Eşleştirme hatası: " + t.getMessage() + "\nKod yenilendiyse yeni kodu gir."); return; }
+                    if (!ok) { setStatus("✖ Eşleştirme başarısız. Kod/port doğru mu, pencere hâlâ açık mı?"); return; }
+                    setStatus("✔ Eşleştirildi. Bağlantı portu aranıyor…");
+                }
+                int cp = cp0;
+                if (cp <= 0) cp = mdns(AdbMdns.SERVICE_TYPE_TLS_CONNECT, connPort, "Bağlantı", 10);
+                if (cp <= 0) return;
+                String host = ip.getText().toString().trim();
+                if (connectSync(host.isEmpty() ? h : host, cp)) runAllSync();
+            } finally { busy = false; }
+        });
+    }
+
+    private boolean connectSync() {
+        final String[] h = new String[1];
+        final int[] p = new int[1];
+        CountDownLatch l = new CountDownLatch(1);
+        ui.post(() -> { h[0] = ip.getText().toString().trim(); p[0] = num(connPort); l.countDown(); });
+        try { l.await(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        if (h[0] == null || h[0].isEmpty() || p[0] <= 0) { setStatus("IP ve bağlantı portu gerekli (karşı telefonda Kablosuz hata ayıklama ekranında yazar)."); return false; }
+        return connectSync(h[0], p[0]);
+    }
+
+    private boolean connectSync(String h, int cp) {
+        prefs.edit().putString("ip", h).apply();
+        setStatus("Bağlanılıyor " + h + ":" + cp + " …");
+        try {
+            AdbManager m = AdbManager.get(this);
+            try { m.disconnect(); } catch (Throwable ignored) {}
+            boolean ok = m.connect(h, cp);
+            connected = ok;
+            if (ok) {
+                String model = sh("getprop ro.product.model", 10).trim();
+                String nice = Checks.friendly(model);
+                deviceName = nice.isEmpty() ? model : nice + " (" + model + ")";
+                ui.post(() -> {
+                    pill.setText("● Bağlı");
+                    pill.setBackground(round(GREEN, 99));
+                    connectedLine.setText("✔ " + deviceName + "\n" + h + ":" + cp);
+                    showConnectForm(false);
+                });
+                setStatus("Bağlandı: " + deviceName);
+            } else setStatus("✖ Bağlanamadı. Önce eşleştir; bağlantı portu doğru mu?");
+            return ok;
+        } catch (Throwable t) {
+            connected = false;
+            setStatus("✖ Bağlantı hatası: " + t.getMessage() + "\nEşleştirme gerekiyorsa kodu gir.");
+            return false;
+        }
+    }
+
+    private void showConnectForm(boolean show) {
+        connectBody.setVisibility(show ? View.VISIBLE : View.GONE);
+        connectedRow.setVisibility(show ? View.GONE : View.VISIBLE);
+    }
+
+    /** Runs one shell command on the target and returns its output (stdout+stderr), cut at the timeout. */
+    String sh(String cmd, int timeoutSec) throws Exception {
+        AdbStream s = AdbManager.get(this).openStream("shell:" + cmd);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Future<?> f = readers.submit(() -> {
+            try (InputStream in = s.openInputStream()) {
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) synchronized (out) { out.write(buf, 0, n); }
+            } catch (Throwable ignored) {}
+        });
+        try { f.get(timeoutSec, TimeUnit.SECONDS); }
+        catch (TimeoutException e) { try { s.close(); } catch (Throwable ignored) {} synchronized (out) { out.write("\n[zaman aşımı]".getBytes()); } }
+        try { s.close(); } catch (Throwable ignored) {}
+        synchronized (out) { return new String(out.toByteArray(), StandardCharsets.UTF_8).replace("\r\n", "\n"); }
+    }
+
+    private void action(String cmd) {
+        bg.submit(() -> {
+            if (!connected && !connectSync()) return;
+            try {
+                String o = sh(cmd, 15);
+                if (o.contains("OK_MENU")) setStatus("Test menüsü karşı telefonda açıldı.");
+                else if (o.contains("DIAL")) setStatus("Test menüsü doğrudan açılamadı; karşı telefonda çevirici *#0# ile açıldı. "
+                        + "Sondaki #'i silip tekrar # bas. 'Geçersiz' derse bu telefonda kod kapalıdır (bazı yazılımlarda olur): Tanılama butonunu kullan.");
+                else if (o.contains("OK_DIAG")) setStatus("Samsung Members tanılama açıldı: 'Testleri başlat' / 'Tümünü test et'e bas.");
+                else if (o.contains("MEMBERS")) setStatus("Samsung Members açıldı. Orada: Destek (alt menü) → Telefon tanılama → Tümünü test et.");
+                else if (o.contains("NONE")) setStatus("Samsung Members bu telefonda yok. Ayarlar → Pil ve cihaz bakımı → Tanılama'yı dene.");
+                else setStatus("Komut karşı telefona gönderildi.");
+            } catch (Throwable t) { setStatus("Hata: " + t.getMessage()); }
+        });
+    }
+
+    static final String EDEVLET_IMEI = "https://www.turkiye.gov.tr/imei-sorgulama";
+
+    private void imeiCheck() {
+        setStatus("IMEI okunuyor…");
+        bg.submit(() -> {
+            if (!connected && !connectSync()) return;
+            try {
+                String o = sh("for a in '4 i32 0' '4 i32 1' '1'; do service call iphonesubinfo $a s16 com.android.shell; echo ---; done", 15);
+                List<String> imeis = new ArrayList<>();
+                for (String block : o.split("---")) {
+                    StringBuilder d = new StringBuilder();
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("'([^']*)'").matcher(block);
+                    while (m.find()) d.append(m.group(1).replaceAll("[^0-9]", ""));
+                    String s = d.toString();
+                    if (luhn(s) && !imeis.contains(s)) imeis.add(s);
+                }
+                if (imeis.isEmpty()) {
+                    setStatus("IMEI okunamadı. Karşı telefonda *#06# tuşla, IMEI'yi oradan al. e-Devlet sayfası yine de açılıyor.");
+                } else {
+                    String first = imeis.get(0);
+                    ui.post(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                            .setPrimaryClip(ClipData.newPlainText("IMEI", first)));
+                    StringBuilder msg = new StringBuilder();
+                    for (int i = 0; i < imeis.size(); i++) msg.append("IMEI").append(i + 1).append(": ").append(imeis.get(i)).append('\n');
+                    msg.append("IMEI1 panoya kopyalandı → e-Devlet'te kutuya yapıştır. ")
+                       .append("Ayrıca karşı telefonda *#06# ile ve kutu/fatura üzerindeki IMEI ile aynı mı bak. ")
+                       .append("Sonuçta 'kayıtlı' değil, 'kayıp/çalıntı' veya 'kaçak' görürsen ALMA.");
+                    setStatus(msg.toString());
+                }
+                ui.post(() -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(EDEVLET_IMEI))); }
+                    catch (Throwable t) { toast("Tarayıcı açılamadı: " + EDEVLET_IMEI); }
+                });
+            } catch (Throwable t) { setStatus("Hata: " + t.getMessage()); }
+        });
+    }
+
+    static boolean luhn(String d) {
+        if (d.length() != 15) return false;
+        int sum = 0;
+        for (int i = 0; i < 15; i++) {
+            int x = d.charAt(14 - i) - '0';
+            if (i % 2 == 1) { x *= 2; if (x > 9) x -= 9; }
+            sum += x;
+        }
+        return sum % 10 == 0 && !d.matches("0+");
+    }
+
+    private void runAll() { hideKeyboard(); bg.submit(() -> { if (!connected && !connectSync()) return; runAllSync(); }); }
+
+    private void runAllSync() {
+        List<Checks.Check> all = Checks.all();
+        ui.post(() -> {
+            list.removeAllViews(); results.clear();
+            summary.setVisibility(View.GONE); reportRow.setVisibility(View.GONE);
+            progress.setMax(all.size()); progress.setProgress(0); progress.setVisibility(View.VISIBLE);
+            runBtn.setEnabled(false); runBtn.setAlpha(0.6f);
+        });
+        int i = 0;
+        for (Checks.Check c : all) {
+            final String name = Checks.NAMES[i++];
+            final int done = i;
+            setStatus("Kontrol ediliyor " + i + "/" + all.size() + ": " + name);
+            Checks.Result r;
+            try { r = c.run(this::sh); }
+            catch (Throwable t) { r = new Checks.Result(name, Checks.St.NODATA, "Hata: " + t.getMessage(), String.valueOf(t)); }
+            if (r.st != Checks.St.NODATA || i - 1 == 3 || i - 1 == 5) {
+                setStatus("Analiz ediliyor " + i + "/" + all.size() + ": " + name);
+                Analyze.apply(i - 1, r, this::sh);
+            }
+            final Checks.Result fr = r;
+            ui.post(() -> { results.add(fr); progress.setProgress(done); });
+        }
+        ui.post(() -> {
+            // problems first
+            List<Checks.Result> sorted = new ArrayList<>(results);
+            sorted.sort(Comparator.comparingInt(x -> rank(x.st)));
+            for (Checks.Result x : sorted) list.addView(card(x));
+            int ok = 0, warn = 0, fail = 0;
+            for (Checks.Result x : results) { if (x.st == Checks.St.OK) ok++; if (x.st == Checks.St.WARN) warn++; if (x.st == Checks.St.FAIL) fail++; }
+            summary.removeAllViews();
+            summary.addView(stat(String.valueOf(fail), "Sorun", RED), new LinearLayout.LayoutParams(0, -2, 1));
+            space(summary, 8);
+            summary.addView(stat(String.valueOf(warn), "Dikkat", YELLOW), new LinearLayout.LayoutParams(0, -2, 1));
+            space(summary, 8);
+            summary.addView(stat(String.valueOf(ok), "Tamam", GREEN), new LinearLayout.LayoutParams(0, -2, 1));
+            summary.setVisibility(View.VISIBLE); reportRow.setVisibility(View.VISIBLE);
+            progress.setVisibility(View.GONE);
+            runBtn.setEnabled(true); runBtn.setAlpha(1f); runBtn.setText("↻  Tekrar test et");
+            status.setText(fail > 0 ? "Bitti — kırmızı kartlara dikkat! Ayrıntı için karta dokun."
+                    : warn > 0 ? "Bitti — sarı kartları oku. Ayrıntı için karta dokun." : "Bitti — otomatik kontrollerde sorun yok. Şimdi 3. adım.");
+        });
+    }
+
+    static int rank(Checks.St s) {
+        switch (s) { case FAIL: return 0; case WARN: return 1; case OK: return 2; case INFO: return 3; default: return 4; }
+    }
+
+    // ------------------------------------------------------------------ result views
+    private View card(Checks.Result r) {
+        LinearLayout outer = hbox();
+        outer.setBackground(round(SURF, 14));
+        outer.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(10);
+        outer.setLayoutParams(lp);
+        View stripe = new View(this);
+        stripe.setBackgroundColor(color(r.st));
+        outer.addView(stripe, new LinearLayout.LayoutParams(dp(5), -1));
+        LinearLayout c = vbox();
+        c.setPadding(dp(14), dp(12), dp(14), dp(12));
+        outer.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout top = hbox();
+        TextView t = text(r.title, 15, TXT, true);
+        top.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView badge = text(label(r.st), 11, Color.WHITE, true);
+        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        badge.setBackground(round(color(r.st), 99));
+        top.addView(badge);
+        c.addView(top);
+        TextView s = text(r.summary, 13, 0xFFC9D1DC, false);
+        s.setPadding(0, dp(6), 0, 0);
+        s.setLineSpacing(dp(2), 1f);
+        s.setTextIsSelectable(true);
+        c.addView(s);
+        if (r.note != null && !r.note.trim().isEmpty()) {
+            LinearLayout nb = vbox();
+            nb.setPadding(dp(12), dp(10), dp(12), dp(10));
+            nb.setBackground(round(0xFF22262E, 10));
+            TextView nh = text("💡 Yorum", 12, color(r.st) == GREY ? BLUE : color(r.st), true);
+            nb.addView(nh);
+            TextView nt = text(r.note, 13, TXT, false);
+            nt.setLineSpacing(dp(2), 1f);
+            nt.setPadding(0, dp(4), 0, 0);
+            nt.setTextIsSelectable(true);
+            nb.addView(nt);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
+            nlp.topMargin = dp(10);
+            c.addView(nb, nlp);
+        }
+        TextView more = text("Ham çıktıyı göster ▾", 12, BLUE, false);
+        more.setPadding(0, dp(8), 0, 0);
+        c.addView(more);
+        TextView raw = text(r.raw.length() > 20000 ? r.raw.substring(0, 20000) + "\n…" : r.raw, 10, 0xFFB8C0CC, false);
+        raw.setTypeface(Typeface.MONOSPACE);
+        raw.setTextIsSelectable(true);
+        raw.setPadding(dp(10), dp(8), dp(10), dp(8));
+        raw.setBackground(round(BG, 8));
+        raw.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.topMargin = dp(8);
+        c.addView(raw, rp);
+        View.OnClickListener tg = v -> {
+            boolean show = raw.getVisibility() == View.GONE;
+            raw.setVisibility(show ? View.VISIBLE : View.GONE);
+            more.setText(show ? "Ham çıktıyı gizle ▴" : "Ham çıktıyı göster ▾");
+        };
+        outer.setOnClickListener(tg);
+        more.setOnClickListener(tg);
+        return outer;
+    }
+
+    private View stat(String n, String l, int col) {
+        LinearLayout b = vbox();
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(0, dp(12), 0, dp(12));
+        b.setBackground(round(SURF, 14));
+        TextView nt = text(n, 26, col, true);
+        nt.setGravity(Gravity.CENTER);
+        b.addView(nt);
+        TextView lt = text(l, 12, MUTED, false);
+        lt.setGravity(Gravity.CENTER);
+        b.addView(lt);
+        return b;
+    }
+
+    static int color(Checks.St s) {
+        switch (s) { case OK: return GREEN; case WARN: return YELLOW; case FAIL: return RED; case NODATA: return GREY; default: return BLUE; }
+    }
+
+    static String label(Checks.St s) {
+        switch (s) { case OK: return "TAMAM"; case WARN: return "DİKKAT"; case FAIL: return "SORUN"; case NODATA: return "VERİ YOK"; default: return "BİLGİ"; }
+    }
+
+    private String report() {
+        StringBuilder sb = new StringBuilder("2. El Test — " + deviceName + " — "
+                + new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.ROOT).format(new Date()) + "\n\n");
+        List<Checks.Result> sorted = new ArrayList<>(results);
+        sorted.sort(Comparator.comparingInt(x -> rank(x.st)));
+        for (Checks.Result r : sorted) sb.append("[").append(label(r.st)).append("] ").append(r.title).append("\n").append(r.summary)
+                .append(r.note == null || r.note.isEmpty() ? "" : "\nYorum: " + r.note).append("\n\n");
+        return sb.toString();
+    }
+
+    private void share() {
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report());
+        startActivity(Intent.createChooser(i, "Rapor"));
+    }
+
+    private void copy() {
+        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("rapor", report()));
+        toast("Rapor kopyalandı");
+    }
+
+    // ------------------------------------------------------------------ UI helpers
+    private LinearLayout vbox() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
+
+    private LinearLayout hbox() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    private LinearLayout card(ViewGroup parent) {
+        LinearLayout c = vbox();
+        c.setPadding(dp(16), dp(16), dp(16), dp(16));
+        c.setBackground(round(SURF, 18));
+        parent.addView(c, new LinearLayout.LayoutParams(-1, -2));
+        return c;
+    }
+
+    private View stepTitle(String n, String t) {
+        LinearLayout r = hbox();
+        TextView num = text(n, 13, Color.WHITE, true);
+        num.setGravity(Gravity.CENTER);
+        num.setBackground(round(ACCENT, 99));
+        r.addView(num, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        TextView tt = text(t, 18, TXT, true);
+        tt.setPadding(dp(10), 0, 0, 0);
+        r.addView(tt);
+        r.setPadding(0, 0, 0, dp(10));
+        return r;
+    }
+
+    private TextView text(String s, int sp, int col, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(col);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        return t;
+    }
+
+    private EditText field(ViewGroup parent, String label, String hint, int type, String val, LinearLayout.LayoutParams lp) {
+        LinearLayout box = vbox();
+        TextView l = text(label, 12, MUTED, false);
+        l.setPadding(dp(2), dp(8), 0, dp(4));
+        box.addView(l);
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(0xFF5C6370);
+        e.setTextColor(TXT);
+        e.setTextSize(16);
+        e.setInputType(type);
+        e.setText(val);
+        e.setSingleLine(true);
+        e.setBackground(round(SURF2, 12));
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        box.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(box, lp != null ? lp : new LinearLayout.LayoutParams(-1, -2));
+        return e;
+    }
+
+    private Button button(String s, int bgc, int fg) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextColor(fg);
+        b.setTextSize(15);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        b.setStateListAnimator(null);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), round(bgc, 14), null));
+        b.setPadding(dp(8), 0, dp(8), 0);
+        return b;
+    }
+
+    private void tool(LinearLayout row, String label, String cmd) {
+        Button b = button(label, SURF2, TXT);
+        b.setTextSize(13);
+        b.setOnClickListener(v -> action(cmd));
+        row.addView(b, new LinearLayout.LayoutParams(0, dp(44), 1));
+    }
+
+    private void space(ViewGroup p, int d) {
+        View v = new View(this);
+        p.addView(v, p instanceof LinearLayout && ((LinearLayout) p).getOrientation() == LinearLayout.HORIZONTAL
+                ? new LinearLayout.LayoutParams(dp(d), 1) : new LinearLayout.LayoutParams(1, dp(d)));
+    }
+
+    private GradientDrawable round(int c, int r) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(c);
+        g.setCornerRadius(dp(r));
+        return g;
+    }
+
+    private void hideKeyboard() {
+        View f = getCurrentFocus();
+        if (f != null) ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(f.getWindowToken(), 0);
+    }
+
+    private int num(EditText e) { try { return Integer.parseInt(e.getText().toString().trim()); } catch (Exception x) { return -1; } }
+    private void setStatus(String s) { ui.post(() -> status.setText(s)); }
+    private void toast(String s) { ui.post(() -> Toast.makeText(this, s, Toast.LENGTH_SHORT).show()); }
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+}

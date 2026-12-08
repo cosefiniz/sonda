@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: lets a PC with USB adb (which holds android.permission.DUMP) relay shell commands
+     to the phone this app is connected to. Never shipped in release builds. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <receiver android:name=".Relay" android:exported="true" android:permission="android.permission.DUMP"/>
+  </application>
+</manifest>

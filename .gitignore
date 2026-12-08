@@ -1,0 +1,25 @@
+# Build output
+build/
+app/build/
+.gradle/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Machine-specific
+local.properties
+build.local.ps1
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Signing material and secrets
+*.jks
+*.keystore
+*.pem
+*.key
+*.p12
+keystore.properties
+.env
