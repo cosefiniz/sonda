@@ -1,12 +1,12 @@
-package app.telefontest;
+package app.sonda;
 
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.regex.*;
 
-import app.telefontest.Checks.Result;
-import app.telefontest.Checks.Shell;
-import app.telefontest.Checks.St;
+import app.sonda.Checks.Result;
+import app.sonda.Checks.Shell;
+import app.sonda.Checks.St;
 
 /**
  * Turns each check's raw output into a short plain-language verdict ("Yorum"), and for crash/panic

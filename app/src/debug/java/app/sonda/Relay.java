@@ -1,4 +1,4 @@
-package app.telefontest;
+package app.sonda;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -13,8 +13,8 @@ import io.github.muntashirakon.adb.AdbStream;
 
 /**
  * Debug relay: lets the PC (over USB adb, which holds android.permission.DUMP) run a shell command on the
- * phone this app is connected to. Output goes to Android/data/app.telefontest/files/relay/<id>.txt.
- *   am broadcast -n app.telefontest/.Relay --es b64 <base64 cmd> --es id x [--es host h --ei port p] [--ei t 60]
+ * phone this app is connected to. Output goes to Android/data/app.sonda/files/relay/<id>.txt.
+ *   am broadcast -n app.sonda/.Relay --es b64 <base64 cmd> --es id x [--es host h --ei port p] [--ei t 60]
  */
 public class Relay extends BroadcastReceiver {
     static final ExecutorService EX = Executors.newSingleThreadExecutor();

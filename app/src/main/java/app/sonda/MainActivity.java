@@ -1,4 +1,4 @@
-package app.telefontest;
+package app.sonda;
 
 import android.app.Activity;
 import android.content.ClipData;
@@ -37,7 +37,9 @@ public class MainActivity extends Activity {
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final ExecutorService readers = Executors.newCachedThreadPool();
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private EditText ip, pairPort, code, connPort;
+    private EditText addr, code, connPort;
+    private volatile String foundHost;
+    private volatile int foundPairPort = -1;
     private TextView status, pill, connectedLine;
     private LinearLayout list, connectBody, connectedRow, summary, reportRow;
     private ProgressBar progress;
@@ -64,8 +66,8 @@ public class MainActivity extends Activity {
         // ---- header
         LinearLayout head = hbox();
         LinearLayout titles = vbox();
-        titles.addView(text("2. El Test", 26, TXT, true));
-        titles.addView(text("Kablosuz ADB ile otomatik telefon kontrolü", 13, MUTED, false));
+        titles.addView(text("Sonda", 28, TXT, true));
+        titles.addView(text("2. el telefon ekspertizi · kablosuz ADB", 13, MUTED, false));
         head.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
         pill = text("Bağlı değil", 12, TXT, true);
         pill.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -79,33 +81,79 @@ public class MainActivity extends Activity {
         c1.addView(stepTitle("1", "Bağlan"));
         connectBody = vbox();
         c1.addView(connectBody);
-        TextView steps = text("• Test edilecek telefonu senin hotspot'una ya da aynı Wi-Fi'a bağla.\n"
-                + "• Orada: Geliştirici seçenekleri → Kablosuz hata ayıklama → AÇ → \"Eşleme kodu ile cihaz eşle\".\n"
-                + "• Buraya kodu yaz, \"Eşleştir ve bağlan\"a bas. Gerisi otomatik.", 13, MUTED, false);
-        steps.setLineSpacing(dp(3), 1f);
-        connectBody.addView(steps);
-        space(connectBody, 12);
-        ip = field(connectBody, "IP adresi", "192.168.x.x", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, prefs.getString("ip", ""), null);
-        LinearLayout r = hbox();
-        connectBody.addView(r);
-        pairPort = field(r, "Eşleştirme portu", "ör. 37115", InputType.TYPE_CLASS_NUMBER, "", new LinearLayout.LayoutParams(0, -2, 1));
-        space(r, 10);
-        code = field(r, "6 haneli kod", "••••••", InputType.TYPE_CLASS_NUMBER, "", new LinearLayout.LayoutParams(0, -2, 1));
-        connPort = field(connectBody, "Bağlantı portu (boş bırak, otomatik bulunur)", "ör. 41233", InputType.TYPE_CLASS_NUMBER, "", null);
+        guideRow(connectBody, "1", "Test edilecek telefonu aynı Wi-Fi'a ya da senin hotspot'una bağla.");
+        guideRow(connectBody, "2", "Onda aç: Geliştirici seçenekleri → Kablosuz hata ayıklama → Eşleme kodu ile cihaz eşle.");
+        guideRow(connectBody, "3", "Ekranda çıkan 6 haneli kodu aşağı yaz. Gerisi otomatik.");
+        space(connectBody, 14);
+
+        // big OTP-style code box: pairing starts by itself on the 6th digit
+        TextView codeLabel = text("EŞLEME KODU", 11, MUTED, true);
+        codeLabel.setLetterSpacing(0.12f);
+        codeLabel.setGravity(Gravity.CENTER);
+        connectBody.addView(codeLabel, new LinearLayout.LayoutParams(-1, -2));
         space(connectBody, 6);
-        LinearLayout br = hbox();
-        connectBody.addView(br);
-        Button find = button("Otomatik bul", SURF2, TXT);
+        code = new EditText(this);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        code.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(6) });
+        code.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        code.setTextSize(34);
+        code.setLetterSpacing(0.55f);
+        code.setGravity(Gravity.CENTER);
+        code.setTextColor(TXT);
+        code.setHint("······");
+        code.setHintTextColor(0xFF4A5060);
+        code.setSingleLine(true);
+        code.setBackground(outlined(SURF2, ACCENT, 16));
+        code.setPadding(dp(12), dp(14), dp(12), dp(14));
+        code.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) { if (s.length() == 6 && !busy) pairAndConnect(); }
+        });
+        connectBody.addView(code, new LinearLayout.LayoutParams(-1, -2));
+        space(connectBody, 14);
+
+        // address exactly as the other phone shows it, e.g. 192.168.1.5:37115 — optional
+        LinearLayout ar = hbox();
+        connectBody.addView(ar);
+        addr = field(ar, "IP adresi ve port  ·  isteğe bağlı", "Boş bırak, otomatik bulunur",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "", new LinearLayout.LayoutParams(0, -2, 1));
+        space(ar, 8);
+        Button find = button("Bul", SURF2, TXT);
+        find.setTextSize(14);
         find.setOnClickListener(v -> discover());
-        br.addView(find, new LinearLayout.LayoutParams(0, dp(52), 1));
-        space(br, 10);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(72), dp(48));
+        flp.gravity = Gravity.BOTTOM;
+        ar.addView(find, flp);
+        TextView addrHint = text("Karşı ekranda kodun altında “192.168.1.5:37115” gibi yazar; aynen yazabilirsin.", 11, MUTED, false);
+        addrHint.setPadding(dp(2), dp(6), 0, 0);
+        connectBody.addView(addrHint);
+        space(connectBody, 14);
+
         Button go = button("Eşleştir ve bağlan", ACCENT, Color.WHITE);
+        go.setTextSize(16);
         go.setOnClickListener(v -> pairAndConnect());
-        br.addView(go, new LinearLayout.LayoutParams(0, dp(52), 1.4f));
-        TextView onlyConnect = text("Daha önce eşleştirildi mi? Sadece bağlan →", 13, BLUE, false);
-        onlyConnect.setPadding(0, dp(12), 0, dp(2));
+        connectBody.addView(go, new LinearLayout.LayoutParams(-1, dp(54)));
+
+        // advanced: already paired / fixed connection port
+        TextView advToggle = text("Gelişmiş  ▾", 13, BLUE, true);
+        advToggle.setPadding(0, dp(14), 0, dp(4));
+        connectBody.addView(advToggle);
+        LinearLayout adv = vbox();
+        adv.setVisibility(View.GONE);
+        connectBody.addView(adv);
+        advToggle.setOnClickListener(v -> {
+            boolean open = adv.getVisibility() != View.VISIBLE;
+            adv.setVisibility(open ? View.VISIBLE : View.GONE);
+            advToggle.setText(open ? "Gelişmiş  ▴" : "Gelişmiş  ▾");
+        });
+        connPort = field(adv, "Bağlantı portu", "Kablosuz hata ayıklama ana ekranındaki IP:port'un portu",
+                InputType.TYPE_CLASS_NUMBER, "", null);
+        space(adv, 10);
+        Button onlyConnect = button("Daha önce eşleştirildi → sadece bağlan", SURF2, TXT);
+        onlyConnect.setTextSize(14);
         onlyConnect.setOnClickListener(v -> { code.setText(""); pairAndConnect(); });
-        connectBody.addView(onlyConnect);
+        adv.addView(onlyConnect, new LinearLayout.LayoutParams(-1, dp(46)));
 
         connectedRow = hbox();
         connectedRow.setVisibility(View.GONE);
@@ -214,12 +262,26 @@ public class MainActivity extends Activity {
     private void discover() {
         hideKeyboard();
         setStatus("Kablosuz hata ayıklama aranıyor… (karşıda eşleme kodu penceresi açık olsun)");
-        readers.submit(() -> mdns(AdbMdns.SERVICE_TYPE_TLS_PAIRING, pairPort, "Eşleştirme", 15));
-        readers.submit(() -> mdns(AdbMdns.SERVICE_TYPE_TLS_CONNECT, connPort, "Bağlantı", 15));
+        readers.submit(() -> mdns(AdbMdns.SERVICE_TYPE_TLS_PAIRING, true, "Eşleştirme", 15));
+        readers.submit(() -> mdns(AdbMdns.SERVICE_TYPE_TLS_CONNECT, false, "Bağlantı", 15));
     }
 
-    /** Looks for the service on the network; fills ip + port fields. Returns the port or -1. */
-    private int mdns(String type, EditText portField, String label, int sec) {
+    /** "192.168.1.5:37115" → host part; a bare host is returned as-is. */
+    static String hostOf(String a) {
+        a = a == null ? "" : a.trim().replace(" ", "");
+        int i = a.lastIndexOf(':');
+        return i > 0 ? a.substring(0, i) : a;
+    }
+
+    /** "192.168.1.5:37115" → 37115, or -1 when there is no port. */
+    static int portOf(String a) {
+        a = a == null ? "" : a.trim().replace(" ", "");
+        int i = a.lastIndexOf(':');
+        try { return i > 0 ? Integer.parseInt(a.substring(i + 1)) : -1; } catch (NumberFormatException e) { return -1; }
+    }
+
+    /** Looks for the service on the network; fills the address (pairing) or connection port. Returns the port or -1. */
+    private int mdns(String type, boolean pairing, String label, int sec) {
         CountDownLatch l = new CountDownLatch(1);
         final int[] found = {-1};
         AdbMdns m = null;
@@ -230,9 +292,15 @@ public class MainActivity extends Activity {
                 if (hs.contains("/")) hs = hs.substring(hs.lastIndexOf('/') + 1);
                 final String fh = hs;
                 found[0] = port;
+                boolean hostOk = !fh.isEmpty() && !fh.equals("null");
+                if (hostOk) foundHost = fh;
+                if (pairing) foundPairPort = port;
                 ui.post(() -> {
-                    if (!fh.isEmpty() && !fh.equals("null")) ip.setText(fh);
-                    portField.setText(String.valueOf(port));
+                    if (pairing && hostOk) addr.setText(fh + ":" + port);
+                    else if (!pairing) {
+                        connPort.setText(String.valueOf(port));
+                        if (hostOk && addr.getText().toString().trim().isEmpty()) addr.setText(fh);
+                    }
                     status.setText(label + " bulundu: " + fh + ":" + port);
                 });
                 l.countDown();
@@ -247,14 +315,26 @@ public class MainActivity extends Activity {
 
     private void pairAndConnect() {
         hideKeyboard();
-        String h = ip.getText().toString().trim(), c = code.getText().toString().trim();
-        int pp = num(pairPort), cp0 = num(connPort);
+        String a = addr.getText().toString(), c = code.getText().toString().trim();
+        int cp0 = num(connPort);
         if (busy) return;
+        busy = true;
         bg.submit(() -> {
-            busy = true;
             try {
+                String h = hostOf(a);
+                if (!h.isEmpty()) foundHost = h;
                 if (!c.isEmpty()) {
-                    if (h.isEmpty() || pp <= 0 || c.length() < 6) { setStatus("IP, eşleştirme portu ve 6 haneli kod gerekli. \"Otomatik bul\" deneyebilirsin."); return; }
+                    if (c.length() < 6) { setStatus("Eşleme kodu 6 haneli olmalı."); return; }
+                    int pp = portOf(a);
+                    if (h.isEmpty() || pp <= 0) {
+                        setStatus("Karşı telefonun adresi aranıyor… (eşleme kodu penceresi açık kalsın)");
+                        foundPairPort = -1;
+                        if (mdns(AdbMdns.SERVICE_TYPE_TLS_PAIRING, true, "Eşleştirme", 12) <= 0 || foundHost == null) {
+                            setStatus("Adres otomatik bulunamadı. Karşı ekranda kodun altında yazan IP:port'u adres kutusuna yaz ve tekrar dene.");
+                            return;
+                        }
+                        h = foundHost; pp = foundPairPort;
+                    }
                     prefs.edit().putString("ip", h).apply();
                     setStatus("Eşleştiriliyor " + h + ":" + pp + " …");
                     boolean ok;
@@ -264,10 +344,11 @@ public class MainActivity extends Activity {
                     setStatus("✔ Eşleştirildi. Bağlantı portu aranıyor…");
                 }
                 int cp = cp0;
-                if (cp <= 0) cp = mdns(AdbMdns.SERVICE_TYPE_TLS_CONNECT, connPort, "Bağlantı", 10);
-                if (cp <= 0) return;
-                String host = ip.getText().toString().trim();
-                if (connectSync(host.isEmpty() ? h : host, cp)) runAllSync();
+                if (cp <= 0) cp = mdns(AdbMdns.SERVICE_TYPE_TLS_CONNECT, false, "Bağlantı", 10);
+                if (cp <= 0) { setStatus("Bağlantı portu bulunamadı. Gelişmiş → Bağlantı portu'na karşı telefonun Kablosuz hata ayıklama ekranındaki portu yaz."); return; }
+                String host = foundHost != null ? foundHost : prefs.getString("ip", "");
+                if (host.isEmpty()) { setStatus("Karşı telefonun IP adresi gerekli."); return; }
+                if (connectSync(host, cp)) runAllSync();
             } finally { busy = false; }
         });
     }
@@ -276,9 +357,12 @@ public class MainActivity extends Activity {
         final String[] h = new String[1];
         final int[] p = new int[1];
         CountDownLatch l = new CountDownLatch(1);
-        ui.post(() -> { h[0] = ip.getText().toString().trim(); p[0] = num(connPort); l.countDown(); });
+        ui.post(() -> { h[0] = hostOf(addr.getText().toString()); p[0] = num(connPort); l.countDown(); });
         try { l.await(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
-        if (h[0] == null || h[0].isEmpty() || p[0] <= 0) { setStatus("IP ve bağlantı portu gerekli (karşı telefonda Kablosuz hata ayıklama ekranında yazar)."); return false; }
+        if ((h[0] == null || h[0].isEmpty()) && foundHost != null) h[0] = foundHost;
+        if (h[0] == null || h[0].isEmpty()) h[0] = prefs.getString("ip", "");
+        if (p[0] <= 0) p[0] = mdns(AdbMdns.SERVICE_TYPE_TLS_CONNECT, false, "Bağlantı", 8);
+        if (h[0].isEmpty() || p[0] <= 0) { setStatus("Önce 1. adımda bağlan (eşleme kodunu gir)."); return false; }
         return connectSync(h[0], p[0]);
     }
 
@@ -533,7 +617,7 @@ public class MainActivity extends Activity {
     }
 
     private String report() {
-        StringBuilder sb = new StringBuilder("2. El Test — " + deviceName + " — "
+        StringBuilder sb = new StringBuilder("Sonda raporu — " + deviceName + " — "
                 + new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.ROOT).format(new Date()) + "\n\n");
         List<Checks.Result> sorted = new ArrayList<>(results);
         sorted.sort(Comparator.comparingInt(x -> rank(x.st)));
@@ -636,6 +720,30 @@ public class MainActivity extends Activity {
         View v = new View(this);
         p.addView(v, p instanceof LinearLayout && ((LinearLayout) p).getOrientation() == LinearLayout.HORIZONTAL
                 ? new LinearLayout.LayoutParams(dp(d), 1) : new LinearLayout.LayoutParams(1, dp(d)));
+    }
+
+    /** One numbered line of the pairing guide. */
+    private void guideRow(ViewGroup parent, String n, String s) {
+        LinearLayout r = hbox();
+        r.setGravity(Gravity.TOP);
+        TextView num = text(n, 11, ACCENT, true);
+        num.setGravity(Gravity.CENTER);
+        num.setBackground(outlined(0x00000000, ACCENT, 99));
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(dp(20), dp(20));
+        nl.topMargin = dp(1);
+        r.addView(num, nl);
+        TextView t = text(s, 13, MUTED, false);
+        t.setPadding(dp(10), 0, 0, 0);
+        t.setLineSpacing(dp(2), 1f);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        r.setPadding(0, dp(3), 0, dp(3));
+        parent.addView(r);
+    }
+
+    private GradientDrawable outlined(int fill, int stroke, int r) {
+        GradientDrawable g = round(fill, r);
+        g.setStroke(dp(1), (stroke & 0x00FFFFFF) | 0x88000000);
+        return g;
     }
 
     private GradientDrawable round(int c, int r) {

@@ -1,0 +1,19 @@
+Sonda
+Copyright 2026 Sonda contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It bundles the following third-party libraries:
+
+- libadb-android (https://github.com/MuntashirAkon/libadb-android)
+  Copyright 2021 Muntashir Al-Islam
+  Dual licensed GPL-3.0-or-later OR Apache-2.0; used here under Apache-2.0.
+
+- sun-security-android (https://github.com/MuntashirAkon/sun-security-android)
+  Derived from OpenJDK. GPL-2.0 with the "Classpath" exception.
+
+- Conscrypt (https://github.com/google/conscrypt)
+  Copyright The Android Open Source Project. Apache-2.0.
+
+Samsung, Galaxy, Knox and other product names are trademarks of their respective owners.
+Sonda is an independent project and is not affiliated with or endorsed by any phone manufacturer.

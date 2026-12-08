@@ -1,4 +1,4 @@
-package app.telefontest;
+package app.sonda;
 
 import android.app.Application;
 import java.security.Security;

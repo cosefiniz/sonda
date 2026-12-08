@@ -1,4 +1,4 @@
-package app.telefontest;
+package app.sonda;
 
 import android.content.Context;
 import android.sun.misc.BASE64Encoder;
@@ -49,7 +49,7 @@ public class AdbManager extends AbsAdbConnectionManager {
             String alg = "SHA512withRSA";
             CertificateExtensions ext = new CertificateExtensions();
             ext.set("SubjectKeyIdentifier", new SubjectKeyIdentifierExtension(new KeyIdentifier(pub).getIdentifier()));
-            X500Name name = new X500Name("CN=IkinciElTest");
+            X500Name name = new X500Name("CN=Sonda");
             Date nb = new Date(System.currentTimeMillis() - 86400000L);
             Date na = new Date(System.currentTimeMillis() + 10L * 365 * 86400000L);
             ext.set("PrivateKeyUsage", new PrivateKeyUsageExtension(nb, na));
@@ -76,5 +76,5 @@ public class AdbManager extends AbsAdbConnectionManager {
 
     @Override protected PrivateKey getPrivateKey() { return key; }
     @Override protected Certificate getCertificate() { return cert; }
-    @Override protected String getDeviceName() { return "IkinciElTest"; }
+    @Override protected String getDeviceName() { return "Sonda"; }
 }

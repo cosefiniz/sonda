@@ -1,4 +1,4 @@
-package app.telefontest;
+package app.sonda;
 
 import java.util.*;
 import java.util.regex.*;

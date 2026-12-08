@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sonda: a phone outline with a probe signal passing through it. Kept inside the 66dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+  <!-- phone body -->
+  <path android:pathData="M45,31h18a6,6 0,0 1,6 6v34a6,6 0,0 1,-6 6h-18a6,6 0,0 1,-6 -6v-34a6,6 0,0 1,6 -6z"
+      android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6" android:fillColor="#00000000"/>
+  <!-- speaker slot -->
+  <path android:pathData="M51,36.5h6" android:strokeColor="#B3FFFFFF" android:strokeWidth="2.2"
+      android:strokeLineCap="round"/>
+  <!-- probe signal through the phone -->
+  <path android:pathData="M27,56h14l4,-9l6,19l5,-14l3,4h22"
+      android:strokeColor="#FF5EE3FF" android:strokeWidth="4" android:fillColor="#00000000"
+      android:strokeLineCap="round" android:strokeLineJoin="round"/>
+  <!-- probe tip -->
+  <path android:pathData="M81,56m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" android:fillColor="#FF5EE3FF"/>
+</vector>
