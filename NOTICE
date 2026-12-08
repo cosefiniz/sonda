@@ -12,8 +12,18 @@ It bundles the following third-party libraries:
 - sun-security-android (https://github.com/MuntashirAkon/sun-security-android)
   Derived from OpenJDK. GPL-2.0 with the "Classpath" exception.
 
+- spake2-java / spake2-android (https://github.com/MuntashirAkon/spake2-java)
+  Copyright 2021 Muntashir Al-Islam. LGPL-3.0 (pulled in by libadb-android for pairing).
+  Its source is available at the link above; you can rebuild Sonda with a modified
+  version of it by changing the dependency in app/build.gradle.
+
 - Conscrypt (https://github.com/google/conscrypt)
   Copyright The Android Open Source Project. Apache-2.0.
+
+- Bouncy Castle (https://www.bouncycastle.org) bcprov-jdk15to18
+  Copyright The Legion of the Bouncy Castle Inc. Bouncy Castle License (MIT-style).
+
+- AndroidX Annotation, Kotlin standard library, JetBrains annotations. Apache-2.0.
 
 Samsung, Galaxy, Knox and other product names are trademarks of their respective owners.
 Sonda is an independent project and is not affiliated with or endorsed by any phone manufacturer.

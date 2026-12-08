@@ -8,6 +8,7 @@ android {
     targetSdk 34
     versionCode 2
     versionName '0.2.0'
+    ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }   // phones only; drop emulator x86 libs
   }
   buildTypes { release { minifyEnabled false } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
@@ -17,5 +18,7 @@ android {
 dependencies {
   implementation 'com.github.MuntashirAkon:libadb-android:3.1.1'
   implementation 'com.github.MuntashirAkon:sun-security-android:1.1'
-  implementation 'org.conscrypt:conscrypt-android:2.5.3'
+  implementation 'org.conscrypt:conscrypt-android:2.10.0'
+  // newer than the version libadb-android pulls in transitively
+  implementation 'org.bouncycastle:bcprov-jdk15to18:1.87'
 }

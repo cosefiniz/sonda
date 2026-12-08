@@ -37,9 +37,9 @@ kablosuz hata ayıklama (wireless ADB) ile bağlanır, telefonun kendi kayıtlar
 
 Ayrıca karşı telefonda titreşim, donanım test menüsü (`*#0#`) ve Samsung Members tanılamayı tek tuşla açar.
 
-> **Şu an** kontroller Samsung Galaxy cihazlarda en derin sonucu verir (Samsung'a özel log ve
-> sıfırlama kodlarını çözer). Genel Android kontrolleri her telefonda çalışır.
-> Tüm markalar için plan: [ROADMAP.md](ROADMAP.md).
+> **Şu an** Sonda Samsung Galaxy için yazıldı ve yalnızca Samsung telefonlarda (Galaxy S22 ve S24 FE) denendi.
+> Kontrollerin bir kısmı genel Android verisi okur, ama diğer markalarda henüz test edilmedi.
+> Tüm markalar ve cihaz kataloğu için plan: [ROADMAP.md](ROADMAP.md).
 
 ### Nasıl kullanılır?
 
@@ -52,6 +52,7 @@ Ayrıca karşı telefonda titreşim, donanım test menüsü (`*#0#`) ve Samsung 
 ### Gizlilik ve güvenlik
 
 - Sonda **hiçbir veriyi internete göndermez**. `INTERNET` izni yalnızca yerel ağdaki ADB bağlantısı içindir.
+  (IMEI butonu e-Devlet sayfasını tarayıcında açar; IMEI'yi oraya sen yapıştırırsın.)
 - Rapor sadece sen "Paylaş/Kopyala" dersen telefonundan çıkar.
 - ADB eşleştirme anahtarı yalnızca senin telefonunda saklanır; yedeğe ve cihaz taşımaya dahil edilmez.
 - Testler karşı telefonda **sadece okuma** yapar; ayar değiştirmez, dosya silmez. Hızlı araçlar
@@ -95,8 +96,9 @@ pass / warn / fail, each with a short explanation.
 - **Hardware**: display refresh rate, cameras, fingerprint, sensors, thermals, cellular
 - **IMEI**: reads it, copies it, and opens Turkey's official e-Devlet IMEI lookup
 
-Samsung Galaxy devices currently get the deepest analysis; generic Android checks run on every phone.
-See [ROADMAP.md](ROADMAP.md) for multi-brand support and the device capability catalog.
+Sonda was written for Samsung Galaxy and has only been tested on Samsung phones so far. Some checks
+read generic Android data but are untested on other brands. See [ROADMAP.md](ROADMAP.md) for
+multi-brand support and the device capability catalog.
 
 ### Usage
 
@@ -108,7 +110,8 @@ See [ROADMAP.md](ROADMAP.md) for multi-brand support and the device capability c
 
 ### Privacy & security
 
-Sonda sends nothing to the internet; the `INTERNET` permission is only for the local ADB socket.
+Sonda sends nothing to the internet; the `INTERNET` permission is only for the local ADB socket
+(the IMEI button opens the e-Devlet page in your browser, where you paste it yourself).
 Reports leave your phone only when you share them. The ADB pairing key stays on your device and is
 excluded from backups. The target phone is only read, never modified. See [SECURITY.md](SECURITY.md).
 

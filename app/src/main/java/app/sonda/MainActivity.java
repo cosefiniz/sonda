@@ -40,6 +40,8 @@ public class MainActivity extends Activity {
     private EditText addr, code, connPort;
     private volatile String foundHost;
     private volatile int foundPairPort = -1;
+    /** true while the address box only holds what discovery filled in (pairing ports change every time). */
+    private volatile boolean addrAuto = true;
     private TextView status, pill, connectedLine;
     private LinearLayout list, connectBody, connectedRow, summary, reportRow;
     private ProgressBar progress;
@@ -58,6 +60,9 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(BG);
         sv.setFillViewport(true);
+        // nothing here is a login: keep autofill services (e.g. Samsung Pass) from offering to save the pairing code
+        sv.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        getWindow().getDecorView().setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         LinearLayout root = vbox();
         root.setPadding(dp(16), dp(20), dp(16), dp(48));
         sv.addView(root);
@@ -110,6 +115,8 @@ public class MainActivity extends Activity {
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(android.text.Editable s) { if (s.length() == 6 && !busy) pairAndConnect(); }
         });
+        // a one-time pairing code, not a password: keep Samsung Pass / Google autofill from offering to save it
+        code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         connectBody.addView(code, new LinearLayout.LayoutParams(-1, -2));
         space(connectBody, 14);
 
@@ -118,6 +125,11 @@ public class MainActivity extends Activity {
         connectBody.addView(ar);
         addr = field(ar, "IP adresi ve port  ·  isteğe bağlı", "Boş bırak, otomatik bulunur",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "", new LinearLayout.LayoutParams(0, -2, 1));
+        addr.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) { addrAuto = s.toString().trim().isEmpty(); }
+        });
         space(ar, 8);
         Button find = button("Bul", SURF2, TXT);
         find.setTextSize(14);
@@ -266,19 +278,25 @@ public class MainActivity extends Activity {
         readers.submit(() -> mdns(AdbMdns.SERVICE_TYPE_TLS_CONNECT, false, "Bağlantı", 15));
     }
 
-    /** "192.168.1.5:37115" → host part; a bare host is returned as-is. */
+    /** "192.168.1.5:37115" or "[fe80::1]:37115" → host part. A bare IPv4/IPv6 host is returned as-is. */
     static String hostOf(String a) {
         a = a == null ? "" : a.trim().replace(" ", "");
+        if (a.startsWith("[")) { int e = a.indexOf(']'); return e > 0 ? a.substring(1, e) : a.substring(1); }
         int i = a.lastIndexOf(':');
-        return i > 0 ? a.substring(0, i) : a;
+        return i > 0 && a.indexOf(':') == i ? a.substring(0, i) : a;   // more than one ':' = bare IPv6
     }
 
-    /** "192.168.1.5:37115" → 37115, or -1 when there is no port. */
+    /** "192.168.1.5:37115" / "[fe80::1]:37115" → 37115, or -1 when there is no port. */
     static int portOf(String a) {
         a = a == null ? "" : a.trim().replace(" ", "");
         int i = a.lastIndexOf(':');
-        try { return i > 0 ? Integer.parseInt(a.substring(i + 1)) : -1; } catch (NumberFormatException e) { return -1; }
+        if (a.startsWith("[")) { if (i < a.indexOf(']')) return -1; }
+        else if (i <= 0 || a.indexOf(':') != i) return -1;
+        try { return Integer.parseInt(a.substring(i + 1)); } catch (NumberFormatException e) { return -1; }
     }
+
+    /** Sets the address box from discovery without marking it as typed by the user. */
+    private void setAddrAuto(String s) { addrAuto = true; addr.setText(s); addrAuto = true; }
 
     /** Looks for the service on the network; fills the address (pairing) or connection port. Returns the port or -1. */
     private int mdns(String type, boolean pairing, String label, int sec) {
@@ -296,10 +314,11 @@ public class MainActivity extends Activity {
                 if (hostOk) foundHost = fh;
                 if (pairing) foundPairPort = port;
                 ui.post(() -> {
-                    if (pairing && hostOk) addr.setText(fh + ":" + port);
+                    String shown = fh.contains(":") ? "[" + fh + "]" : fh;
+                    if (pairing && hostOk && addrAuto) setAddrAuto(shown + ":" + port);
                     else if (!pairing) {
                         connPort.setText(String.valueOf(port));
-                        if (hostOk && addr.getText().toString().trim().isEmpty()) addr.setText(fh);
+                        if (hostOk && addr.getText().toString().trim().isEmpty()) setAddrAuto(shown);
                     }
                     status.setText(label + " bulundu: " + fh + ":" + port);
                 });
@@ -315,7 +334,10 @@ public class MainActivity extends Activity {
 
     private void pairAndConnect() {
         hideKeyboard();
-        String a = addr.getText().toString(), c = code.getText().toString().trim();
+        try { android.view.autofill.AutofillManager af = getSystemService(android.view.autofill.AutofillManager.class);
+              if (af != null) af.cancel(); } catch (Throwable ignored) {}   // no "save password?" prompt for the code
+        // an auto-filled address holds a pairing port from an earlier dialog: rediscover instead of reusing it
+        String a = addrAuto ? "" : addr.getText().toString(), c = code.getText().toString().trim();
         int cp0 = num(connPort);
         if (busy) return;
         busy = true;
@@ -329,6 +351,7 @@ public class MainActivity extends Activity {
                     if (h.isEmpty() || pp <= 0) {
                         setStatus("Karşı telefonun adresi aranıyor… (eşleme kodu penceresi açık kalsın)");
                         foundPairPort = -1;
+                        foundHost = null;
                         if (mdns(AdbMdns.SERVICE_TYPE_TLS_PAIRING, true, "Eşleştirme", 12) <= 0 || foundHost == null) {
                             setStatus("Adres otomatik bulunamadı. Karşı ekranda kodun altında yazan IP:port'u adres kutusuna yaz ve tekrar dene.");
                             return;
@@ -375,7 +398,8 @@ public class MainActivity extends Activity {
             boolean ok = m.connect(h, cp);
             connected = ok;
             if (ok) {
-                String model = sh("getprop ro.product.model", 10).trim();
+                String model = sh("getprop ro.product.model", 10).trim().split("\n")[0].trim();
+                if (model.startsWith("[")) model = "";   // only a timeout marker came back
                 String nice = Checks.friendly(model);
                 deviceName = nice.isEmpty() ? model : nice + " (" + model + ")";
                 ui.post(() -> {
