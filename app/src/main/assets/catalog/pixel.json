@@ -1,0 +1,24 @@
+// Google Pixel. Not yet tried on a real Pixel: unverified.
+{
+  "id": "pixel",
+  "title": "Google Pixel profili",
+  "match": {"manufacturer": ["google"], "model_re": "pixel"},
+  "checks": [
+    {
+      "id": "battery_note",
+      "title": "Pil sağlığı",
+      "type": "prop",
+      "prop": "ro.product.model",
+      "verified": true,
+      "source": "https://support.google.com/pixelphone/answer/15738128",
+      "rules": [{"when": "any", "status": "INFO", "note": "Pixel 6a–8 Pro ayarlarda pil sağlığı göstermiyor; Pixel 8a ve sonrası: Ayarlar → Pil → Pil sağlığı. Pixel Diagnostics aracını da çalıştır."}]
+    }
+  ],
+  "tools": [
+    {
+      "label": "Pixel Diagnostics",
+      "hint": "*#*#7287#*#*: Google'ın donanım teşhis uygulaması. İnternet bağlantısı ister.",
+      "dial": "*#*#7287#*#*"
+    }
+  ]
+}

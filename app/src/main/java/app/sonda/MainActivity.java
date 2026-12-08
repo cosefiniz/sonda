@@ -50,6 +50,9 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private volatile boolean connected, busy;
     private String deviceName = "";
+    private volatile Catalog catalog;
+    private volatile String catalogLine = "";
+    private volatile List<Catalog.Profile> matched = new ArrayList<>();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -203,10 +206,10 @@ public class MainActivity extends Activity {
         c2.addView(tools);
         tool(tools, "Titreşim", "cmd vibrator_manager synced -f oneshot 1500");
         space(tools, 8);
-        tool(tools, "Test menüsü", "T(){ o=$(am start \"$@\" 2>&1); case \"$o\" in *Error*|*xception*|*Denial*) return 1;; esac; return 0; }; "
-                + "if T -n com.sec.android.app.hwmoduletest/.HwModuleTest; then echo OK_MENU; "
-                + "elif T -n com.sec.android.app.hwmoduletest/.activity.HwModuleTest; then echo OK_MENU; "
-                + "else am start -a android.intent.action.DIAL -d 'tel:*%230%23' >/dev/null 2>&1; echo DIAL; fi");
+        Button menu = button("Test menüsü", SURF2, TXT);
+        menu.setTextSize(13);
+        menu.setOnClickListener(v -> testMenus());
+        tools.addView(menu, new LinearLayout.LayoutParams(0, dp(44), 1));
         space(tools, 8);
         tool(tools, "Tanılama", "T(){ o=$(am start \"$@\" 2>&1); case \"$o\" in *Error*|*xception*|*Denial*) return 1;; esac; return 0; }; "
                 + "if T -n com.samsung.android.voc/.LauncherActivity; then echo MEMBERS; else echo NONE; fi");
@@ -215,7 +218,7 @@ public class MainActivity extends Activity {
         imeiBtn.setTextSize(13);
         imeiBtn.setOnClickListener(v -> imeiCheck());
         c2.addView(imeiBtn, new LinearLayout.LayoutParams(-1, dp(44)));
-        TextView hint = text("Test menüsü: Samsung'un *#0# donanım testi (ekran renkleri, dokunma, hoparlör, sensör). "
+        TextView hint = text("Test menüsü: karşı telefonun markasına göre gizli donanım test menüleri (Samsung *#0#, Xiaomi CIT, Pixel Diagnostics…). "
                 + "Tanılama: Samsung Members'ın otomatik telefon tanılaması (20+ donanım testini sırayla yaptırır). "
                 + "IMEI: karşı telefonun IMEI'sini okur, panoya kopyalar ve bu telefonda e-Devlet IMEI sorgulamayı açar.", 11, MUTED, false);
         hint.setPadding(0, dp(6), 0, 0);
@@ -268,6 +271,7 @@ public class MainActivity extends Activity {
         }
 
         bg.submit(() -> { try { AdbManager.get(this); } catch (Throwable t) { setStatus("Anahtar hatası: " + t); } });
+        bg.submit(this::loadCatalog);
     }
 
     // ------------------------------------------------------------------ connection flow
@@ -425,18 +429,76 @@ public class MainActivity extends Activity {
 
     /** Runs one shell command on the target and returns its output (stdout+stderr), cut at the timeout. */
     String sh(String cmd, int timeoutSec) throws Exception {
-        AdbStream s = AdbManager.get(this).openStream("shell:" + cmd);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Future<?> f = readers.submit(() -> {
-            try (InputStream in = s.openInputStream()) {
-                byte[] buf = new byte[8192]; int n;
-                while ((n = in.read(buf)) > 0) synchronized (out) { out.write(buf, 0, n); }
-            } catch (Throwable ignored) {}
+        return AdbShell.run(AdbManager.get(this), cmd, timeoutSec, readers);
+    }
+
+    // ------------------------------------------------------------------ device catalog
+
+    private void loadCatalog() {
+        try {
+            Map<String, String> files = new TreeMap<>();
+            String[] names = getAssets().list("catalog");
+            if (names != null) for (String n : names) {
+                if (!n.endsWith(".json")) continue;
+                try (InputStream in = getAssets().open("catalog/" + n)) {
+                    ByteArrayOutputStream b = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int r;
+                    while ((r = in.read(buf)) > 0) b.write(buf, 0, r);
+                    files.put(n, new String(b.toByteArray(), StandardCharsets.UTF_8));
+                }
+            }
+            catalog = Catalog.load(files);
+        } catch (Throwable t) {
+            catalog = null;
+            setStatus("Katalog yüklenemedi: " + t.getMessage());
+        }
+    }
+
+    /** Fingerprints the connected phone and picks its catalog profiles. Returns the getprop map. */
+    private Map<String, String> matchProfiles() throws Exception {
+        Map<String, String> props = Catalog.props(sh("getprop", 15));
+        Catalog c = catalog;
+        matched = c == null ? new ArrayList<>() : c.match(props);
+        return props;
+    }
+
+    private void testMenus() {
+        bg.submit(() -> {
+            if (!connected && !connectSync()) return;
+            try {
+                if (matched.isEmpty()) matchProfiles();
+                List<Catalog.Tool> tl = new ArrayList<>();
+                for (Catalog.Profile p : matched) tl.addAll(p.tools);
+                if (tl.isEmpty()) { setStatus("Bu marka için katalogda kayıtlı test menüsü yok. Ayarlar'da 'tanılama' ya da 'cihaz bakımı' ara."); return; }
+                if (tl.size() == 1) { runTool(tl.get(0)); return; }
+                String[] items = new String[tl.size()];
+                for (int i = 0; i < items.length; i++) items[i] = tl.get(i).label + (tl.get(i).dial.isEmpty() ? "" : "  ·  " + tl.get(i).dial);
+                ui.post(() -> new android.app.AlertDialog.Builder(this)
+                        .setTitle("Karşı telefonda aç")
+                        .setItems(items, (d, w) -> bg.submit(() -> runTool(tl.get(w))))
+                        .setNegativeButton("Vazgeç", null)
+                        .show());
+            } catch (Throwable t) { setStatus("Hata: " + t.getMessage()); }
         });
-        try { f.get(timeoutSec, TimeUnit.SECONDS); }
-        catch (TimeoutException e) { try { s.close(); } catch (Throwable ignored) {} synchronized (out) { out.write("\n[zaman aşımı]".getBytes()); } }
-        try { s.close(); } catch (Throwable ignored) {}
-        synchronized (out) { return new String(out.toByteArray(), StandardCharsets.UTF_8).replace("\r\n", "\n"); }
+    }
+
+    /** Opens a catalog tool on the target: its activities in order, else the dialer with its code typed in. */
+    private void runTool(Catalog.Tool t) {
+        StringBuilder c = new StringBuilder("T(){ o=$(am start \"$@\" 2>&1); case \"$o\" in *Error*|*xception*|*Denial*) return 1;; esac; return 0; }; ");
+        String sep = "if";
+        for (String a : t.activities) { c.append(sep).append(" T -n ").append(a).append("; then echo OK_MENU; "); sep = "elif"; }
+        String dialCmd = t.dial.isEmpty() ? "echo NONE" :
+                "am start -a android.intent.action.DIAL -d 'tel:" + t.dial.replace("#", "%23") + "' >/dev/null 2>&1; echo DIAL";
+        if (t.activities.isEmpty()) c.append(dialCmd);
+        else c.append("else ").append(dialCmd).append("; fi");
+        try {
+            String o = sh(c.toString(), 15);
+            String info = t.hint.isEmpty() ? "" : "\n" + t.hint;
+            if (o.contains("OK_MENU")) setStatus(t.label + " karşı telefonda açıldı." + info);
+            else if (o.contains("DIAL")) setStatus(t.label + ": karşı telefonda çeviriciye " + t.dial + " yazıldı. Kendiliğinden açılmazsa arama tuşuna bas "
+                    + "ya da kodu elle tuşla. 'Geçersiz' derse bu yazılımda kod kapalıdır." + info);
+            else setStatus(t.label + " bu telefonda açılamadı.");
+        } catch (Throwable e) { setStatus("Hata: " + e.getMessage()); }
     }
 
     private void action(String cmd) {
@@ -528,6 +590,24 @@ public class MainActivity extends Activity {
             final Checks.Result fr = r;
             ui.post(() -> { results.add(fr); progress.setProgress(done); });
         }
+        // brand / model specific checks from the device catalog
+        try {
+            setStatus("Cihaz kataloğu taranıyor…");
+            Map<String, String> props = matchProfiles();
+            Catalog c = catalog;
+            if (c != null) {
+                List<Checks.Result> extra = c.run(matched, props, this::sh);
+                StringBuilder names = new StringBuilder();
+                int n = 0;
+                for (Catalog.Profile p : matched) { names.append(names.length() == 0 ? "" : ", ").append(p.title); n += p.checkCount(); }
+                final String line = "Tanınan profiller: " + names + " · " + n + " ek kontrol, " + c.profiles.size() + " profillik katalog.";
+                catalogLine = line;
+                ui.post(() -> results.addAll(extra));
+                setStatus(line);
+            }
+        } catch (Throwable t) {
+            ui.post(() -> results.add(new Checks.Result("Cihaz kataloğu", Checks.St.NODATA, "Hata: " + t.getMessage(), String.valueOf(t))));
+        }
         ui.post(() -> {
             // problems first
             List<Checks.Result> sorted = new ArrayList<>(results);
@@ -546,6 +626,7 @@ public class MainActivity extends Activity {
             runBtn.setEnabled(true); runBtn.setAlpha(1f); runBtn.setText("↻  Tekrar test et");
             status.setText(fail > 0 ? "Bitti — kırmızı kartlara dikkat! Ayrıntı için karta dokun."
                     : warn > 0 ? "Bitti — sarı kartları oku. Ayrıntı için karta dokun." : "Bitti — otomatik kontrollerde sorun yok. Şimdi 3. adım.");
+            if (!catalogLine.isEmpty()) status.append("\n" + catalogLine);
         });
     }
 

@@ -1,0 +1,14 @@
+// Motorola. Not yet tried on a real phone: unverified.
+{
+  "id": "motorola",
+  "title": "Motorola profili",
+  "match": {"manufacturer": ["motorola"]},
+  "checks": [],
+  "tools": [
+    {
+      "label": "CQA test menüsü",
+      "hint": "*#*#2486#*#*: 'Start CQA Test in Menu Mode' seç; tek tek donanım testleri.",
+      "dial": "*#*#2486#*#*"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+// Samsung Galaxy (One UI). The deep Samsung analysis (battery ASOC / first-use date, KMSG reset codes,
+// warranty bit, KnoxGuard) lives in Checks.java + Analyze.java; this profile adds the test-menu shortcuts.
+{
+  "id": "samsung",
+  "title": "Samsung profili",
+  "match": {"manufacturer": ["samsung"]},
+  "checks": [],
+  "tools": [
+    {
+      "label": "Donanım test menüsü",
+      "hint": "Samsung *#0#: ekran renkleri, dokunmatik, hoparlör, sensörler, kamera.",
+      "activities": [
+        "com.sec.android.app.hwmoduletest/.HwModuleTest",
+        "com.sec.android.app.hwmoduletest/.activity.HwModuleTest"
+      ],
+      "dial": "*#0#"
+    },
+    {
+      "label": "Pil durumu ekranı",
+      "hint": "Samsung *#0228#: pil voltajı ve durumu. Çeviricide arama tuşuna bas.",
+      "dial": "*#0228#"
+    }
+  ]
+}

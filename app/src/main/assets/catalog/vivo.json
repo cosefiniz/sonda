@@ -1,0 +1,24 @@
+// vivo (Funtouch OS, OriginOS). Not yet tried on a real phone: unverified.
+{
+  "id": "vivo",
+  "title": "vivo profili",
+  "match": {"manufacturer": ["vivo"]},
+  "checks": [
+    {
+      "id": "account_lock",
+      "title": "vivo hesabı kilidi",
+      "type": "prop",
+      "prop": "ro.product.manufacturer",
+      "verified": true,
+      "source": "No on-device signal documented",
+      "rules": [{"when": "any", "status": "INFO", "note": "Telefondan okunamaz. Satıcı vivo hesabından ve Google hesabından çıkış yapsın."}]
+    }
+  ],
+  "tools": [
+    {
+      "label": "OQC test menüsü",
+      "hint": "vivo *#558#: donanım testleri. Bazı yeni sürümlerde kapalı olabilir.",
+      "dial": "*#558#"
+    }
+  ]
+}

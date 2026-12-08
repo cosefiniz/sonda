@@ -60,16 +60,19 @@ Kod yerine **veri**: `catalog/` altında, katkıya açık JSON dosyaları.
   - [ ] Genel boot reason geçmişi (`sys.boot.reason`, `persist.sys.boot.reason.history`)
   - [ ] Dropbox: `SYSTEM_TOMBSTONE`, `SYSTEM_LAST_KMSG`, `SYSTEM_FSCK`, `system_server_*` (marka bağımsız)
   - [ ] Pil: Android 14+ döngü sayısı ve sağlık alanları (cihaz destekliyorsa)
-  - [ ] FRP / cihaz yöneticisi / iş profili (`dumpsys device_policy`, persistent data block)
-  - [ ] Güvenlik yaması yaşı uyarısı
+  - [x] FRP durumu ve "sıfırlanınca kilit çıkar mı" (`dumpsys persistent_data_block`)
+  - [x] Güvenlik yaması yaşı uyarısı
+  - [x] Android 16+ takas modu (`tradeinmode getstatus`): pil sağlığı, döngü, depolama ömrü — telefon takas modundaysa
 - [ ] Desteklenmeyen kontrolü "uygulanamaz" diye göster (yanlış "geçti" yok)
 
 ### v0.4 — Katalog + ilk marka profilleri
-- [ ] `catalog/` JSON formatı, şema ve doğrulayıcı (CI'da)
-- [ ] Profiller: **Samsung** (mevcut mantığın taşınması), **Google Pixel**, **Xiaomi / Redmi / POCO**,
-      **OnePlus / OPPO / realme**, **Motorola** — her biri için gerçek cihazda doğrulanmış komutlar
-- [ ] Üretici gizli test menüleri / tanılama uygulamalarının kataloğu (varsa tek tuşla açılır)
-- [ ] Profil yazma rehberi (`docs/catalog.md`) — topluluk katkısı için
+- [x] `catalog/` JSON formatı, yükleyici ve **salt-okuma doğrulayıcısı** (yazma komutu içeren katalog reddedilir)
+- [ ] Doğrulayıcıyı CI'da çalıştır (GitHub Actions)
+- [x] Profiller: Genel Android, Samsung, Xiaomi/Redmi/POCO, OPPO/realme/OnePlus, Honor/Huawei, vivo, Pixel, Motorola
+- [ ] Her profili **gerçek cihazda doğrula** (şu an sadece Genel + Samsung doğrulandı) — öncelik: [docs/market.md](docs/market.md)
+- [ ] Samsung'a özel analizin (Checks/Analyze) bir kısmını kataloğa taşı
+- [x] Üretici gizli test menüleri: "Test menüsü" butonu markaya göre listeler
+- [x] Profil yazma rehberi: [docs/catalog.md](docs/catalog.md)
 
 ### v0.5 — Rapor ve kullanım
 - [ ] PDF / paylaşılabilir HTML rapor, telefonun parmak iziyle

@@ -1,0 +1,166 @@
+// Checks that apply to every Android phone. Sources and verification status are noted per check.
+// "verified": true  = tried on a real phone (Galaxy S24 FE, Android 17) and the output format confirmed.
+// "verified": false = from documentation or research only; such a rule can warn but never fail a phone.
+{
+  "id": "generic",
+  "title": "Genel Android kontrolleri",
+  "match": {},
+  "checks": [
+    {
+      "id": "frp_state",
+      "title": "FRP kilidi şu an etkin mi",
+      "type": "shell",
+      "cmd": "dumpsys persistent_data_block",
+      "extract": "^\\s*FRP state:\\s*(\\S+)",
+      "verified": true,
+      "source": "AOSP PersistentDataBlockService (dumpsys), checked on device",
+      "rules": [
+        {"when": "eq:false", "status": "OK", "note": "Hayır — telefon FRP kilidinde değil."},
+        {"when": "eq:true", "status": "FAIL", "note": "EVET — telefon sıfırlanmış ve önceki sahibin hesabını bekliyor. Hesap girilmeden kullanılamaz."}
+      ]
+    },
+    {
+      "id": "frp_credential",
+      "title": "Sıfırlanınca hesap kilidi devreye girer mi",
+      "type": "shell",
+      "cmd": "dumpsys persistent_data_block",
+      "extract": "^\\s*Has FRP credential handle:\\s*(\\S+)",
+      "verified": true,
+      "source": "AOSP PersistentDataBlockService (dumpsys), checked on device",
+      "rules": [
+        {"when": "eq:true", "status": "WARN", "note": "Evet — telefonda hesap/ekran kilidi kayıtlı. Satıcı hesaplarından çıkıp telefonu SENİN yanında sıfırlamalı; yoksa sıfırlayınca FRP kilidine düşer."},
+        {"when": "eq:false", "status": "OK", "note": "Hayır — sıfırlanırsa hesap kilidi çıkmaz."}
+      ]
+    },
+    {
+      "id": "boot_reason",
+      "title": "Son açılış nedeni",
+      "type": "prop",
+      "prop": "sys.boot.reason",
+      "verified": true,
+      "source": "https://source.android.com/docs/core/architecture/bootloader/boot-reason",
+      "rules": [
+        {"when": "re:panic|watchdog|wdog|wdt|hw_reset|hard,|undervoltage|brownout|ocp|kernel", "status": "WARN", "note": "Olağandışı: {v} — telefon son kez bir çökme/donanım sıfırlamasıyla açılmış."},
+        {"when": "re:thermal", "status": "WARN", "note": "Isınma yüzünden kapanmış: {v}"},
+        {"when": "re:battery", "status": "WARN", "note": "Pil bitince kapanmış: {v} (tek seferse normal)."},
+        {"when": "re:^(reboot|shutdown|cold|warm|bootloader|recovery)", "status": "OK", "note": "Normal: {v}"}
+      ]
+    },
+    {
+      "id": "security_patch",
+      "title": "Güvenlik yaması",
+      "type": "prop",
+      "prop": "ro.build.version.security_patch",
+      "verified": true,
+      "source": "AOSP build property",
+      "rules": [
+        {"when": "od:730", "status": "WARN", "note": "{v} — 2 yıldan eski. Telefon artık güncelleme almıyor olabilir."},
+        {"when": "od:365", "status": "INFO", "note": "{v} — 1 yıldan eski; ayarlardan güncelleme var mı bak."},
+        {"when": "any", "status": "OK", "note": "{v}"}
+      ]
+    },
+    {
+      "id": "tradein_battery_health",
+      "title": "Takas modu: pil sağlığı",
+      "type": "shell",
+      "cmd": "tradeinmode getstatus",
+      "extract": "\"health\"\\s*:\\s*(\\d+)",
+      "verified": false,
+      "source": "https://source.android.com/docs/core/perf/trade-in-mode (Android 16+, only answers while the phone is in trade-in mode)",
+      "rules": [
+        {"when": "lt:80", "status": "WARN", "note": "%{v} — pil yıpranmış."},
+        {"when": "any", "status": "OK", "note": "%{v}"}
+      ]
+    },
+    {
+      "id": "tradein_cycles",
+      "title": "Takas modu: şarj döngüsü",
+      "type": "shell",
+      "cmd": "tradeinmode getstatus",
+      "extract": "\"cycle_count\"\\s*:\\s*(\\d+)",
+      "verified": false,
+      "source": "https://source.android.com/docs/core/perf/trade-in-mode",
+      "rules": [
+        {"when": "gt:800", "status": "WARN", "note": "{v} döngü — pil ömrünün sonuna yakın."},
+        {"when": "any", "status": "INFO", "note": "{v} döngü"}
+      ]
+    },
+    {
+      "id": "tradein_storage",
+      "title": "Takas modu: depolama ömrü",
+      "type": "shell",
+      "cmd": "tradeinmode getstatus",
+      "extract": "\"useful_lifetime_remaining\"\\s*:\\s*(\\d+)",
+      "verified": false,
+      "source": "https://source.android.com/docs/core/perf/trade-in-mode",
+      "rules": [
+        {"when": "lt:30", "status": "WARN", "note": "Kalan ömür %{v} — depolama çipi yıpranmış."},
+        {"when": "any", "status": "OK", "note": "Kalan ömür %{v}"}
+      ]
+    },
+    {
+      "id": "battery_cycle_broadcast",
+      "title": "Şarj döngüsü (sistem pil yayını)",
+      "type": "shell",
+      "cmd": "dumpsys battery",
+      "extract": "cycle_count:([1-9]\\d*)",
+      "verified": false,
+      "source": "Kernel ABI sysfs-class-power (cycle_count; 0 = unknown), BatteryManager.EXTRA_CYCLE_COUNT",
+      "rules": [
+        {"when": "gt:800", "status": "WARN", "note": "{v} döngü — pil ömrünün sonuna yakın."},
+        {"when": "any", "status": "INFO", "note": "{v} döngü"}
+      ]
+    },
+    {
+      "id": "battery_capacity_ratio",
+      "title": "Pil kapasitesi (şimdiki / tasarım)",
+      "type": "shell",
+      "cmd": "f=$(cat /sys/class/power_supply/battery/charge_full 2>/dev/null); d=$(cat /sys/class/power_supply/battery/charge_full_design 2>/dev/null); [ -n \"$f\" ] && [ -n \"$d\" ] && [ \"$d\" -gt 0 ] && echo $((f*100/d))",
+      "verified": false,
+      "source": "Kernel ABI sysfs-class-power; blocked by SELinux on recent Samsung, may work elsewhere",
+      "rules": [
+        {"when": "lt:80", "status": "WARN", "note": "%{v} — pil yıpranmış (yaklaşık değer)."},
+        {"when": "any", "status": "OK", "note": "%{v} (yaklaşık)"}
+      ]
+    },
+    {
+      "id": "battery_cycle_sysfs",
+      "title": "Şarj döngüsü (çekirdek)",
+      "type": "file",
+      "path": "/sys/class/power_supply/battery/cycle_count",
+      "extract": "([1-9]\\d*)",
+      "verified": false,
+      "source": "Kernel ABI sysfs-class-power",
+      "rules": [
+        {"when": "gt:800", "status": "WARN", "note": "{v} döngü — pil ömrünün sonuna yakın."},
+        {"when": "any", "status": "INFO", "note": "{v} döngü"}
+      ]
+    },
+    {
+      "id": "ufs_life",
+      "title": "Depolama çipi aşınması (UFS)",
+      "type": "shell",
+      "cmd": "for f in /sys/devices/platform/*/health_descriptor/life_time_estimation_a /sys/devices/platform/soc/*/health_descriptor/life_time_estimation_a; do cat $f 2>/dev/null && break; done",
+      "extract": "(0x[0-9a-fA-F]+)",
+      "verified": false,
+      "source": "UFS health descriptor (JEDEC; kernel ufshcd sysfs). Blocked by SELinux on recent Samsung.",
+      "rules": [
+        {"when": "re:^0x0*[bB]$", "status": "FAIL", "note": "{v} — çipin tahmini ömrü bitmiş!"},
+        {"when": "re:^0x0*([7-9]|[aA])$", "status": "WARN", "note": "{v} — çip ömrünün %60'tan fazlası kullanılmış."},
+        {"when": "re:^0x0*[1-6]$", "status": "OK", "note": "{v} — aşınma normal."},
+        {"when": "any", "status": "INFO", "note": "{v} (bilgi yok)"}
+      ]
+    },
+    {
+      "id": "pstore",
+      "title": "Önceki çökmeden kalan çekirdek kaydı (pstore)",
+      "type": "shell",
+      "cmd": "ls /sys/fs/pstore",
+      "verified": false,
+      "source": "Linux pstore / ramoops; readable only on some phones",
+      "rules": [
+        {"when": "re:console-ramoops|dmesg-ramoops", "status": "WARN", "note": "Var ({v}) — telefon yakın zamanda çekirdek çökmesi yaşamış olabilir."}
+      ]
+    }
+  ]
+}

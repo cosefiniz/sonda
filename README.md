@@ -37,6 +37,10 @@ kablosuz hata ayıklama (wireless ADB) ile bağlanır, telefonun kendi kayıtlar
 
 Ayrıca karşı telefonda titreşim, donanım test menüsü (`*#0#`) ve Samsung Members tanılamayı tek tuşla açar.
 
+**Cihaz kataloğu:** Bağlanınca telefonun markası/modeli tanınır ve [katalogdan](docs/catalog.md) ona uygun
+ek kontroller (FRP durumu, açılış nedeni, yama yaşı, pil/depolama ömrü…) ve gizli test menüleri
+(Samsung `*#0#`, Xiaomi CIT, Pixel Diagnostics, Motorola CQA…) otomatik eklenir.
+
 > **Şu an** Sonda Samsung Galaxy için yazıldı ve yalnızca Samsung telefonlarda (Galaxy S22 ve S24 FE) denendi.
 > Kontrollerin bir kısmı genel Android verisi okur, ama diğer markalarda henüz test edilmedi.
 > Tüm markalar ve cihaz kataloğu için plan: [ROADMAP.md](ROADMAP.md).

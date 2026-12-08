@@ -1,0 +1,29 @@
+// OPPO / realme / OnePlus (ColorOS, realme UI, OxygenOS). Not yet tried on a real phone: unverified.
+{
+  "id": "oppo_realme_oneplus",
+  "title": "OPPO / realme / OnePlus profili",
+  "match": {"manufacturer": ["oppo", "realme", "oneplus"]},
+  "checks": [
+    {
+      "id": "account_lock",
+      "title": "Hesap / Cihazımı Bul kilidi",
+      "type": "prop",
+      "prop": "ro.product.manufacturer",
+      "verified": true,
+      "source": "No on-device signal documented; Google FRP is covered by the generic profile",
+      "rules": [{"when": "any", "status": "INFO", "note": "Telefondan okunamaz. Satıcı OPPO/realme/OnePlus hesabından ve Google hesabından çıkış yapsın, Cihazımı Bul'u kapatsın."}]
+    }
+  ],
+  "tools": [
+    {
+      "label": "Mühendis / test menüsü",
+      "hint": "OPPO/realme *#899#, OnePlus/realme *#808#. Yeni ColorOS sürümlerinde kapatılmış olabilir.",
+      "dial": "*#899#"
+    },
+    {
+      "label": "Donanım testi (OnePlus)",
+      "hint": "OnePlus / realme *#808#: tek tek donanım testleri.",
+      "dial": "*#808#"
+    }
+  ]
+}

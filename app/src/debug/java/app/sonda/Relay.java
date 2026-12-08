@@ -48,17 +48,6 @@ public class Relay extends BroadcastReceiver {
     }
 
     static String exec(Context c, String cmd, int timeoutSec) throws Exception {
-        AdbStream s = AdbManager.get(c).openStream("shell:" + cmd);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Future<?> f = RD.submit(() -> {
-            try (InputStream in = s.openInputStream()) {
-                byte[] buf = new byte[16384]; int n;
-                while ((n = in.read(buf)) > 0) synchronized (out) { out.write(buf, 0, n); }
-            } catch (Throwable ignored) {}
-        });
-        try { f.get(timeoutSec, TimeUnit.SECONDS); }
-        catch (TimeoutException e) { try { s.close(); } catch (Throwable ignored) {} }
-        try { s.close(); } catch (Throwable ignored) {}
-        synchronized (out) { return new String(out.toByteArray(), StandardCharsets.UTF_8); }
+        return AdbShell.run(AdbManager.get(c), cmd, timeoutSec, RD);
     }
 }

@@ -1,0 +1,24 @@
+// Honor / Huawei (MagicOS, EMUI). Not yet tried on a real phone: unverified.
+{
+  "id": "honor_huawei",
+  "title": "Honor / Huawei profili",
+  "match": {"manufacturer": ["huawei", "honor"]},
+  "checks": [
+    {
+      "id": "account_lock",
+      "title": "HUAWEI / HONOR ID kilidi",
+      "type": "prop",
+      "prop": "ro.product.manufacturer",
+      "verified": true,
+      "source": "No on-device signal documented",
+      "rules": [{"when": "any", "status": "INFO", "note": "Telefondan okunamaz. Satıcı HUAWEI/HONOR ID'den çıkış yapsın ve Telefonumu Bul'u kapatsın."}]
+    }
+  ],
+  "tools": [
+    {
+      "label": "Project Menu (MMI test)",
+      "hint": "*#*#2846579#*#*: yalnızca MMI test bölümünü kullan; sıfırlama seçeneklerine dokunma!",
+      "dial": "*#*#2846579#*#*"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+// Xiaomi / Redmi / POCO (MIUI, HyperOS). Not yet tried on a real Xiaomi phone: every rule is unverified.
+{
+  "id": "xiaomi",
+  "title": "Xiaomi / Redmi / POCO profili",
+  "match": {"manufacturer": ["xiaomi", "redmi", "poco"]},
+  "checks": [
+    {
+      "id": "rom_version",
+      "title": "Arayüz sürümü",
+      "type": "shell",
+      "cmd": "v=$(getprop ro.mi.os.version.name); [ -n \"$v\" ] && echo \"HyperOS $v\" || { v=$(getprop ro.miui.ui.version.name); [ -n \"$v\" ] && echo \"MIUI $v\"; }",
+      "verified": false,
+      "source": "Common MIUI/HyperOS build properties",
+      "rules": [{"when": "any", "status": "INFO", "note": "{v}"}]
+    },
+    {
+      "id": "rom_region",
+      "title": "Yazılım bölgesi",
+      "type": "prop",
+      "prop": "ro.product.mod_device",
+      "verified": false,
+      "source": "Xiaomi build property (device_global / device_eea_global …); empty on China ROMs",
+      "rules": [
+        {"when": "re:_global", "status": "OK", "note": "{v} — global yazılım."},
+        {"when": "any", "status": "INFO", "note": "{v} — kutu/faturadaki bölgeyle aynı mı bak."}
+      ]
+    },
+    {
+      "id": "mi_account",
+      "title": "Mi Hesabı / Cihazımı Bul kilidi",
+      "type": "prop",
+      "prop": "ro.product.manufacturer",
+      "verified": true,
+      "source": "https://trust.mi.com/docs/miui-security-white-paper-global/2/5 — the lock is server-side, no on-device signal",
+      "rules": [{"when": "any", "status": "INFO", "note": "Telefondan okunamaz. Satıcı Ayarlar → Mi Hesabı'ndan ÇIKIŞ yapsın ve Cihazımı Bul'u kapatsın; yoksa sıfırlayınca telefon kilitlenir."}]
+    }
+  ],
+  "tools": [
+    {
+      "label": "CIT donanım testi",
+      "hint": "Xiaomi *#*#6484#*#*: dokunmatik, ekran, sensör, hoparlör testleri. Çevirici açılınca kodu kendisi çalıştırmazsa elle tuşla.",
+      "dial": "*#*#6484#*#*"
+    }
+  ]
+}
